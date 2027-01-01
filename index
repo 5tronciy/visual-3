@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ванная - два душевых варианта</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f1ede6;color:#403a32;font-family:Arial,sans-serif}
+header{padding:20px 24px 12px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px}
+h1{margin:0 0 7px;font-size:23px;font-weight:500}
+.subtitle{color:#8a7e6e;font-size:13px}
+.badge{background:#e3dbce;padding:10px 16px;border-radius:8px;font-size:13px}
+nav{display:flex;gap:7px;flex-wrap:wrap;padding:8px 24px}
+button{border:1px solid #cec3b5;background:#fffdf9;color:#544a3e;padding:11px 15px;border-radius:7px;cursor:pointer;font-size:13px}
+button:hover{background:#e1d6c6}
+button.active{background:#776852;color:white;border-color:#776852}
+#view{width:100%;height:69vh;min-height:400px;position:relative;margin-top:10px}
+canvas{display:block;touch-action:none}
+.info{display:flex;flex-wrap:wrap;gap:12px;padding:16px 24px}
+.card{flex:1;min-width:140px;background:#fffaf2;padding:14px;border-radius:9px}
+.card small{display:block;color:#958978;margin-bottom:5px}
+.card strong{font-size:16px;font-weight:500}
+footer{font-size:12px;line-height:1.6;padding:0 24px 20px;color:#857969}
+</style>
+</head>
+<body>
+<header>
+<div>
+<h1>Ванная · Душ вместо ванны</h1>
+<div class="subtitle">Травертин · Дуб · Матовая сталь · Раковина 82 см</div>
+</div>
+<div class="badge">170 × 291 см · после отделки</div>
+</header>
+
+<nav id="variants">
+<button class="active" onclick="setVariant(1)">Ш-1 · Walk-in 170×90</button>
+<button onclick="setVariant(2)">Ш-2 · Угловой 80×120</button>
+</nav>
+
+<nav id="cameras">
+<button class="active" onclick="view(0)">01 · От входа</button>
+<button onclick="view(1)">02 · Умывание</button>
+<button onclick="view(2)">03 · Хоз-зона</button>
+<button onclick="view(3)">04 · От душа</button>
+<button onclick="view(4)">05 · Сверху</button>
+<button onclick="view(5)">06 · Изометрия</button>
+</nav>
+
+<nav>
+<button id="dry" onclick="toggleDryer()">＋ Сушильная машина</button>
+<button id="dim" onclick="toggleDimensions()">Размеры</button>
+<button onclick="saveImage()">↓ Сохранить PNG</button>
+</nav>
+
+<div id="view"></div>
+
+<div class="info">
+<div class="card"><small>Душевая зона</small><strong id="showerSize">170 × 90 см</strong></div>
+<div class="card"><small>Тумба</small><strong id="vanitySize">90 × 46 см</strong></div>
+<div class="card"><small>Высота раковины</small><strong>82 см</strong></div>
+<div class="card"><small>Техника</small><strong id="machineState">Стиральная машина</strong></div>
+</div>
+
+<footer>Ш-1 — слив у левой стены, стойка между кранами, сдвижная дверь закрыта. Ш-2 — вход со стороны раковины, стеллаж открыт, полотенцесушитель над стеллажом.</footer>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+
+<script type="module">
+import * as T from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {Reflector} from 'three/addons/objects/Reflector.js';
+
+const W=170, D=291, H=260;
+const root=document.getElementById('view');
+const scene=new T.Scene();
+scene.background=new T.Color(0xe8e1d6);
+const renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.outputColorSpace=T.SRGBColorSpace;
+renderer.toneMapping=T.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.18;
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=T.PCFSoftShadowMap;
+root.appendChild(renderer.domElement);
+const camera=new T.PerspectiveCamera(65,1,.5,2500);
+const controls=new OrbitControls(camera,renderer.domElement);
+controls.enableDamping=true; controls.dampingFactor=.09;
+controls.minDistance=15; controls.maxDistance=1100;
+
+function group(p=scene){const g=new T.Group();p.add(g);return g;}
+const leftWall=group(), rightWall=group(), backWall=group(), frontWall=group();
+const dimensions=group(); dimensions.visible=false;
+const v1=group(), v2=group();
+const shelving=group();
+
+function mat(c,r=.6,m=0){return new T.MeshStandardMaterial({color:c,roughness:r,metalness:m});}
+const porcelain=mat(0xf9f8f4,.19), white=mat(0xf5f4ef,.31);
+const metal=mat(0xa8a9a5,.27,.65), darkMetal=mat(0x424746,.3,.55);
+const black=mat(0x1e2426,.25,.2), lens=mat(0x26333a,.12,.25);
+const grout=mat(0xc2b7a7,.85), towel=mat(0xe6d9c4,.95);
+const doorMaterial=mat(0xe5dac8,.62);
+const led=new T.MeshBasicMaterial({color:0xffedc9});
+const glass=new T.MeshPhysicalMaterial({color:0xd9f0ee,transparent:true,opacity:.16,roughness:.08,side:T.DoubleSide,depthWrite:false});
+
+function texture(wood=false){
+ const c=document.createElement('canvas');c.width=c.height=512;
+ const a=c.getContext('2d');
+ a.fillStyle=wood?'#bd976b':'#dfd4c3';a.fillRect(0,0,512,512);
+ for(let i=0;i<30000;i++){a.fillStyle=Math.random()>.5?'rgba(110,82,52,.055)':'rgba(255,255,255,.08)';a.fillRect(Math.random()*512,Math.random()*512,Math.random()*3,Math.random()*2);}
+ for(let i=0;i<(wood?420:100);i++){const y=Math.random()*512;a.strokeStyle=wood?'rgba(90,55,24,.08)':'rgba(119,91,62,.05)';a.lineWidth=Math.random()*(wood?2:4);a.beginPath();a.moveTo(0,y);for(let x=0;x<=512;x+=6)a.lineTo(x,y+Math.sin(x*.02+i)*(wood?3:9)+Math.sin(x*.04)*2);a.stroke();}
+ const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;return t;
+}
+const stone=new T.MeshStandardMaterial({map:texture(),roughness:.8});
+const oak=new T.MeshStandardMaterial({map:texture(true),roughness:.58});
+const floorMaterial=new T.MeshStandardMaterial({map:texture(),color:0xe6ded1,roughness:.92});
+
+function box(x,y,z,w,h,d,m,r=0,p=scene){
+ const geo=r?new RoundedBoxGeometry(w,h,d,4,Math.min(r,w*.48,h*.48,d*.48)):new T.BoxGeometry(w,h,d);
+ const o=new T.Mesh(geo,m);o.position.set(x,y,z);o.castShadow=!m.transparent;o.receiveShadow=true;p.add(o);return o;
+}
+function cyl(x,y,z,r,h,m,axis='y',p=scene){
+ const o=new T.Mesh(new T.CylinderGeometry(r,r,h,48),m);o.position.set(x,y,z);
+ if(axis==='x')o.rotation.z=Math.PI/2; if(axis==='z')o.rotation.x=Math.PI/2;
+ o.castShadow=true;o.receiveShadow=true;p.add(o);return o;
+}
+function oval(x,y,z,w,h,d,m,p=scene){
+ const o=new T.Mesh(new T.SphereGeometry(1,48,24),m);o.position.set(x,y,z);o.scale.set(w/2,h/2,d/2);o.castShadow=true;o.receiveShadow=true;p.add(o);return o;
+}
+function bowl(x,y,z,w,d,depth,rim,m,p=scene){
+ const points=[],indices=[],count=70;
+ const layers=[[w,d,0],[w-rim*2,d-rim*2,0],[w-rim*2-2,d-rim*2-2,-2],[w-rim*2-10,d-rim*2-9,-depth],[0.1,0.1,-depth]];
+ for(let k=0;k<layers.length;k++){const [a,b,h]=layers[k];for(let i=0;i<count;i++){const t=i/count*Math.PI*2;const cx=Math.cos(t),cz=Math.sin(t);points.push(Math.sign(cx)*Math.pow(Math.abs(cx),.37)*a/2,h,Math.sign(cz)*Math.pow(Math.abs(cz),.37)*b/2);}}
+ for(let k=0;k<layers.length-1;k++)for(let i=0;i<count;i++){const a=k*count+i,b=k*count+(i+1)%count;indices.push(a,a+count,b);indices.push(b,a+count,b+count);}
+ const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(points,3));geo.setIndex(indices);geo.computeVertexNormals();
+ const mm=m.clone();mm.side=T.DoubleSide;const o=new T.Mesh(geo,mm);o.position.set(x,y,z);o.receiveShadow=true;o.castShadow=true;p.add(o);return o;
+}
+
+// пол
+box(W/2,-3,D/2,W,5,D,grout);
+for(let i=0;i<3;i++)for(let j=0;j<5;j++){box(W/3*(i+.5),-.3,D/5*(j+.5),W/3-.2,.6,D/5-.2,floorMaterial);}
+// стены
+box(-3,H/2,D/2,6,H,D,stone,0,leftWall);
+box(W/2,H/2,-3,W,H,6,stone,0,backWall);
+box(W/2,H/2,D+3,W,H,6,stone,0,frontWall);
+box(W+3,130,52,6,260,104,stone,0,rightWall);
+box(W+3,130,246.5,6,260,89,stone,0,rightWall);
+box(W+3,236,153,6,48,98,stone,0,rightWall);
+box(W+1.8,105.5,153,3.5,211,96,doorMaterial,.5,rightWall);
+box(W-1,103,194,2,2,12,metal,.4,rightWall);
+// выступ
+box(30,130,20,60,260,40,stone);
+// инсталляция + WC
+box(115,57.5,9.5,110,115,19,stone,.5);
+box(115,116.5,10,110,3,20,oak,.5);
+box(120,98,19.8,23,15,1.3,metal,.8);
+cyl(116,98,20.8,4.1,1.1,white,'z');cyl(125,98,20.8,2.9,1.1,white,'z');
+box(120,31,32,35,24,26,porcelain,6);oval(120,31,47,36,24,44,porcelain);oval(120,43.5,45,36.5,4.5,47,porcelain);box(120,43.5,30,35,4.5,20,porcelain,1.8);
+box(115,187,9.5,109,114,19,oak,.6);box(115,187,19.2,.25,113,.4,grout);box(115,129,13,106,1,8,led);
+
+// стиралка / сушилка
+function appliance(y,dry=false){
+ const g=group();const z=73;
+ box(37.5,y+42.5,z,65,85,60,white,1.6,g);
+ box(70.2,y+76,z,1.2,14,56,white,.5,g);
+ box(71,y+76,z+13,1.2,8,20,black,.5,g);
+ cyl(71.5,y+76,z-4,4.3,2.7,metal,'x',g);
+ cyl(70.8,y+40.5,z,23,3,metal,'x',g);cyl(72.6,y+40.5,z,21,2.6,black,'x',g);cyl(74,y+40.5,z,17,1.4,lens,'x',g);
+ oval(75,y+40.5,z,2.5,32,32,mat(0x34444c,.19,.25),g);
+ return g;
+}
+const wash=appliance(0);
+const dryM=appliance(89,true);
+const kit=box(37.5,87,73,65,4,60,white,.6);
+dryM.visible=false;kit.visible=false;
+for(const y of [128,171])box(17,y,73,34,3.5,57,oak,.5,shelving);
+for(let i=0;i<3;i++)box(16,133+i*4.8,72,27,4.4,37,towel,1.5,shelving);
+
+// ===== Вариант 1 Walk-in 170x90 =====
+box(85,0.2,246,170,1.2,90,porcelain,.2,v1);
+// слив у левой стены
+box(7,0.6,246,6,0.8,76,darkMetal,0,v1);
+// фиксированное стекло 100 см до пола
+box(50,101,201,100,202,1.2,glass,0,v1);
+// сдвижная дверца 70 см в закрытом положении, второй трек
+box(135,101,202.4,70,202,1.0,glass,0,v1);
+// профили
+box(0.8,101,201,1.6,202,1.8,metal,0,v1);
+box(100,101,201.7,2.4,202,2.6,metal,0,v1);
+box(169.2,101,202.4,1.6,202,1.8,metal,0,v1);
+box(85,204,201.7,172,2.4,3.4,metal,0,v1);
+// ручка сдвижной двери
+cyl(115,110,204.6,1.1,32,metal,'y',v1);
+box(115,110,205.6,2,3,4,metal,0,v1);
+// одна душевая стойка на левой стене, посередине между кранами
+box(2,180,246,4,5,5,metal,0,v1);
+box(2,80,246,4,5,5,metal,0,v1);
+cyl(6,130,246,1.3,115,metal,'y',v1);
+cyl(16,187,246,1.1,20,metal,'x',v1);
+cyl(30,184.5,246,14,2.6,metal,'y',v1);
+cyl(30,183,246,12.8,0.8,white,'y',v1);
+// смеситель: корпус + два крана симметрично
+box(4,95,246,3.5,5,28,metal,0,v1);
+cyl(1,95,236,1.7,7,metal,'x',v1);
+cyl(1,95,256,1.7,7,metal,'x',v1);
+oval(6,126,246,5,8,5,metal,v1);
+// тумба 90х46
+box(23,46,153,44,48,90,oak,.8,v1);
+box(45,33.8,153,1.7,23,89,oak,.6,v1);
+box(45,58.1,153,1.7,23,89,oak,.6,v1);
+box(23,21,153,35,1,85,led,0,v1);
+bowl(23,82,153,44,90,11,5,porcelain,v1);
+cyl(6,91,153,1.8,18,metal,'y',v1);
+cyl(6,83,153,2.5,1.8,metal,'y',v1);
+cyl(14,99,153,1.5,16,metal,'x',v1);
+cyl(22,97.5,153,1.4,4,metal,'y',v1);
+box(1.5,155,153,2.5,110,94,led,.8,v1);
+const mir1=new Reflector(new T.PlaneGeometry(86,106),{clipBias:.002,textureWidth:768,textureHeight:1024,color:0xe3e3df});
+mir1.rotation.y=Math.PI/2;mir1.position.set(2.9,155,153);v1.add(mir1);
+
+// ===== Вариант 2 Угловой 80x120 =====
+box(40,4,231,80,8,120,porcelain,.4,v2);
+box(40,8.2,231,70,1,110,white,.2,v2);
+cyl(40,8.5,260,3,.6,metal,'y',v2);
+box(40,101,171,80,202,1.5,glass,0,v2);
+box(40,203,171,82,1.8,2.2,metal,0,v2);
+box(80,101,201,1.5,202,60,glass,0,v2);
+box(82.2,101,261,1.2,202,60,glass,0,v2);
+box(81,203.5,231,4,2.5,122,metal,0,v2);
+box(80,101,171,2.5,202,2.5,metal,0,v2);
+box(82.2,101,231.5,1.4,202,2,metal,0,v2);
+cyl(84.5,110,237,1.1,32,metal,'y',v2);
+cyl(6,155,231,1.2,112,metal,'y',v2);
+cyl(20,210,231,1.5,30,metal,'x',v2);
+cyl(35,207.5,231,13.5,2.5,metal,'y',v2);
+cyl(35,205.9,231,12.5,.7,white,'y',v2);
+// тумба юг 80
+box(130,46,268.5,80,48,44,oak,.8,v2);
+box(130,33.8,245.8,79.5,23,1.7,oak,.6,v2);
+box(130,58.1,245.8,79.5,23,1.7,oak,.6,v2);
+box(130,21,268,75,1,35,led,0,v2);
+bowl(130,82,264,80,38,11,5,porcelain,v2);
+cyl(130,91,285,1.8,18,metal,'y',v2);
+cyl(130,83,285,2.5,1.8,metal,'y',v2);
+cyl(130,99,277,1.5,16,metal,'z',v2);
+cyl(130,97.5,269,1.4,4,metal,'y',v2);
+box(130,155,289.5,80,110,2.5,led,.8,v2);
+const mir2=new Reflector(new T.PlaneGeometry(76,106),{clipBias:.002,textureWidth:768,textureHeight:1024,color:0xe3e3df});
+mir2.rotation.y=Math.PI;mir2.position.set(130,155,287.9);v2.add(mir2);
+
+// детализированный стеллаж — открыт со стороны прохода
+const basketA=mat(0xc7a77a,.85);
+const basketB=mat(0xb99768,.9);
+const boxWhite2=mat(0xf3efe6,.7);
+box(17,6,137,34,12,60,oak,.5,v2);
+box(1.75,63,137,3.5,114,60,oak,.3,v2);
+box(17,119,137,34,4,60,oak,.3,v2);
+box(17,63,108.75,34,114,3.5,oak,.3,v2);
+box(17,63,165.25,34,114,3.5,oak,.3,v2);
+for(const sy of [38,68,94])box(17,sy,137,30.5,2.5,52,oak,.2,v2);
+box(17,24,124.5,28,20,21,basketA,.8,v2);
+box(17,24,149.5,28,20,21,basketB,.8,v2);
+box(17,28,114,20,6,1,mat(0xefe7d6,.8),0,v2);
+box(17,28,139,20,6,1,mat(0xefe7d6,.8),0,v2);
+for(const zz of [125,150])for(let i=0;i<3;i++)box(17,43+i*5.2,zz,24,4.6,18,towel,1.2,v2);
+for(const zz of [127,149])for(let k=0;k<3;k++)cyl(9+k*8,74,zz,3.3,16,towel,'z',v2);
+box(10,103,129,12,14,18,boxWhite2,.6,v2);
+box(24,103,129,12,14,18,mat(0xe3d9c7,.85),.6,v2);
+box(10,103,149,12,14,18,mat(0xd8c9b0,.85),.6,v2);
+box(24,103,149,12,14,18,boxWhite2,.6,v2);
+for(let i=0;i<3;i++)cyl(9+i*7,112,138,2,5,white,'y',v2);
+
+// полотенцесушитель над стеллажом на левой стене
+for(const zz of [122,152])cyl(4,170,zz,1.2,70,metal,'y',v2);
+for(let i=0;i<7;i++)cyl(4,140+i*10,137,0.9,30,metal,'z',v2);
+box(4,162,145,1.6,38,20,towel,.8,v2);
+
+// полотенцесушитель на правом простенке
+for(const z of [210,239])cyl(164,145,z,1.2,85,metal,'y',rightWall);
+for(let i=0;i<8;i++)cyl(164,109+i*10,224.5,.9,29,metal,'z',rightWall);
+
+// свет
+scene.add(new T.HemisphereLight(0xfff8e9,0xcbbca8,1.6));
+const sun=new T.DirectionalLight(0xffefdc,1.65);
+sun.position.set(160,450,185);sun.target.position.set(65,0,150);
+sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
+sun.shadow.camera.left=-240;sun.shadow.camera.right=240;sun.shadow.camera.top=240;sun.shadow.camera.bottom=-240;
+sun.shadow.camera.near=10;sun.shadow.camera.far=900;sun.shadow.normalBias=.3;
+scene.add(sun,sun.target);
+for(const z of [55,145,235]){const l=new T.PointLight(0xffefdc,10500,400,1.8);l.position.set(95,235,z);scene.add(l);}
+
+function label(txt,x,y,z,w=72){
+ const c=document.createElement('canvas');c.width=512;c.height=128;
+ const a=c.getContext('2d');a.fillStyle='rgba(255,253,247,.95)';a.fillRect(0,0,512,128);
+ a.strokeStyle='#887a66';a.lineWidth=5;a.strokeRect(3,3,506,122);
+ a.fillStyle='#443b30';a.font='500 44px Arial';a.textAlign='center';a.textBaseline='middle';a.fillText(txt,256,67);
+ const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;
+ const s=new T.Sprite(new T.SpriteMaterial({map:t,transparent:true,depthTest:false,depthWrite:false}));
+ s.scale.set(w,w/4,1);s.position.set(x,y,z);s.renderOrder=100;dimensions.add(s);
+}
+let currentVariant=1, currentView=0;
+function updateLabels(){
+ dimensions.clear();
+ label('170 см',85,270,-12,72);label('291 см',191,270,145,72);
+ if(currentVariant===1){label('ДУШ 170x90',85,90,246,78);label('90x46',23,115,153,70);label('60x65',37,190,73,70);}
+ else{label('ДУШ 80x120',40,90,231,78);label('80x46',130,115,264,72);label('60x65',37,190,73,70);}
+}
+function updateInfo(){
+ document.getElementById('showerSize').textContent=currentVariant===1?'170 × 90 см':'80 × 120 см';
+ document.getElementById('vanitySize').textContent=currentVariant===1?'90 × 46 см':'80 × 46 см';
+}
+const views=[
+ {pos:[228,150,154],target:[20,112,150],fov:74},
+ {pos:[138,151,112],target:[83,112,275],fov:79},
+ {pos:[145,150,161],target:[79,97,43],fov:85},
+ {pos:[45,155,257],target:[112,123,104],fov:75},
+ {pos:[85,520,145.5],target:[85,0,145.5],fov:45},
+ {pos:[410,410,450],target:[85,90,145],fov:47}
+];
+window.view=function(i){
+ currentView=i;const v=views[i];
+ camera.up.set(0,1,0);camera.position.set(...v.pos);controls.target.set(...v.target);camera.fov=v.fov;
+ leftWall.visible=true;rightWall.visible=true;backWall.visible=true;frontWall.visible=true;
+ if(i===0)rightWall.visible=false;
+ if(i===4){camera.up.set(0,0,-1);camera.fov=T.MathUtils.radToDeg(2*Math.atan(Math.max(180,120/camera.aspect)/520));leftWall.visible=false;rightWall.visible=false;backWall.visible=false;frontWall.visible=false;}
+ if(i===5){rightWall.visible=false;frontWall.visible=false;}
+ camera.lookAt(controls.target);camera.updateProjectionMatrix();controls.update();
+ document.querySelectorAll('#cameras button').forEach((b,n)=>b.classList.toggle('active',n===i));
+};
+window.setVariant=function(v){
+ currentVariant=v;v1.visible=(v===1);v2.visible=(v===2);
+ updateLabels();updateInfo();
+ document.querySelectorAll('#variants button').forEach((b,i)=>b.classList.toggle('active',(i+1)===v));
+};
+window.toggleDryer=function(){
+ dryM.visible=!dryM.visible;kit.visible=dryM.visible;shelving.visible=!dryM.visible;
+ const b=document.getElementById('dry');b.classList.toggle('active',dryM.visible);
+ b.textContent=dryM.visible?'− Сушильная машина':'＋ Сушильная машина';
+ document.getElementById('machineState').textContent=dryM.visible?'Стиральная + сушильная':'Стиральная машина';
+};
+window.toggleDimensions=function(){dimensions.visible=!dimensions.visible;document.getElementById('dim').classList.toggle('active',dimensions.visible);};
+window.saveImage=function(){renderer.render(scene,camera);const l=document.createElement('a');l.download='shower-'+currentVariant+'-view-'+(currentView+1)+'.png';l.href=renderer.domElement.toDataURL('image/png');l.click();};
+function resize(){renderer.setSize(root.clientWidth,root.clientHeight);camera.aspect=root.clientWidth/root.clientHeight;camera.updateProjectionMatrix();view(currentView);}
+window.addEventListener('resize',resize);
+function animate(){requestAnimationFrame(animate);controls.update();renderer.render(scene,camera);}
+setVariant(1);resize();animate();
+</script>
+</body>
+</html>
